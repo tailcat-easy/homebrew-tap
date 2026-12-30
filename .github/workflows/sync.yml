@@ -50,7 +50,7 @@ jobs:
           HOMEBREW_NO_ANALYTICS: "1"
         run: |
           eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-          brew tap tailcat-easy/tap
+          if brew tap | grep -Fxq "tailcat-easy/tap"; then exit 1; fi
           brew install tailcat-easy/tap/tailcat-easy
           brew test tailcat-easy/tap/tailcat-easy
           test -x "$(brew --prefix)/bin/tailcat-easy-gui"
