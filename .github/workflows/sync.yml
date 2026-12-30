@@ -1,0 +1,57 @@
+name: Sync and test
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '37 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: package-sync
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      test: ${{ steps.update.outputs.test }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check release archives and regenerate metadata
+        run: python3 .github/sync.py homebrew-tap ${{ github.event_name != 'schedule' && '--verify' || '' }}
+      - id: update
+        name: Commit changed metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add VERSION Formula/tailcat-easy.rb
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Update Easy Tailcat to $(cat VERSION)"
+            gh auth setup-git
+            git push origin HEAD:main
+            echo 'test=true' >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" != schedule ]]; then
+            echo 'test=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  install:
+    needs: sync
+    if: needs.sync.outputs.test == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install, test and remove via Homebrew
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          brew tap tailcat-easy/tap
+          brew install tailcat-easy/tap/tailcat-easy
+          brew test tailcat-easy/tap/tailcat-easy
+          test -x "$(brew --prefix)/bin/tailcat-easy-gui"
+          brew uninstall tailcat-easy
